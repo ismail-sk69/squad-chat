@@ -1,0 +1,59 @@
+// firestore.rules
+// Deploy with: firebase deploy --only firestore:rules
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper: is the caller a whitelisted squad member?
+    function isSquadMember() {
+      return request.auth != null
+          && exists(/databases/$(database)/documents/allowedUsers/$(request.auth.uid));
+    }
+
+    // ── Messages ──────────────────────────────────────────────────────────
+    match /messages/{msgId} {
+      // Any squad member can read messages
+      allow read: if isSquadMember();
+
+      // Create: must be authenticated squad member, and must own the message
+      allow create: if isSquadMember()
+                    && request.resource.data.userId == request.auth.uid
+                    && request.resource.data.createdAt == request.time;
+
+      // Update: only allow updating the reactions field
+      allow update: if isSquadMember()
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions']);
+
+      // No deletes via client
+      allow delete: if false;
+    }
+
+    // ── Allowed users (whitelist) ─────────────────────────────────────────
+match /allowedUsers/{uid} {
+  allow read: if request.auth != null && request.auth.uid == uid;
+  
+  // Allow user to create their OWN doc only (for referral signup)
+  allow create: if request.auth != null && request.auth.uid == uid;
+  
+  allow update: if request.auth != null
+                && request.auth.uid == uid
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fcmToken']);
+  allow delete: if false;
+}
+
+match /referralCodes/{code} {
+  allow read: if true;   // public read — codes are meaningless without email+password anyway
+  allow write: if false;
+}
+
+    // ── Presence (online status / read receipts) ──────────────────────────
+    match /presence/{uid} {
+      // Any squad member can read presence (for online indicators + read receipts)
+      allow read: if isSquadMember();
+
+      // Users can only write their own presence doc
+      allow write: if isSquadMember() && request.auth.uid == uid;
+    }
+  }
+}

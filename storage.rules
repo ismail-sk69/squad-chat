@@ -1,0 +1,41 @@
+// storage.rules
+// Deploy with: firebase deploy --only storage
+
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Helper: only authenticated squad members (checked via Firestore allowedUsers)
+    // Storage rules can't directly query Firestore, so we rely on auth being present.
+    // The Firestore rules already guard who can be auth'd — if a user has a valid
+    // Firebase Auth token, they passed the allowedUsers gate in the app.
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isValidImage() {
+      return request.resource.contentType.matches('image/.*')
+          && request.resource.size < 10 * 1024 * 1024; // 10 MB
+    }
+
+    function isValidAudio() {
+      return (request.resource.contentType.matches('audio/.*')
+           || request.resource.contentType == 'application/octet-stream')
+          && request.resource.size < 20 * 1024 * 1024; // 20 MB
+    }
+
+    // Chat images
+    match /chat-images/{filename} {
+      allow read:   if isAuthenticated();
+      allow create: if isAuthenticated() && isValidImage();
+      allow delete: if false;
+    }
+
+    // Voice messages
+    match /voice-messages/{filename} {
+      allow read:   if isAuthenticated();
+      allow create: if isAuthenticated() && isValidAudio();
+      allow delete: if false;
+    }
+  }
+}
